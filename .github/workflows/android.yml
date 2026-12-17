@@ -4,91 +4,69 @@ name: Build PC_MODER Android APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install unzip
-        run: sudo apt-get update && sudo apt-get install -y unzip
-
-      - name: Extract project ZIP
-        shell: bash
+      - name: Extract ZIP
         run: |
           set -e
-          ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found"
-            exit 1
-          fi
-
-          echo "Found: $ZIP_FILE"
+          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          test -n "$ZIP_FILE"
           mkdir -p project
           unzip -q "$ZIP_FILE" -d project
 
-      - name: Find Android project
-        shell: bash
+      - name: Locate Android project
         run: |
           set -e
-          GRADLE_FILE=$(find project -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
-
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "ERROR: Android Gradle project not found"
-            find project -maxdepth 5 -type f | head -n 200
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+          SETTINGS=$(find project -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
+          test -n "$SETTINGS"
+          PROJECT_DIR=$(dirname "$SETTINGS")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project: $PROJECT_DIR"
+          echo "Project: $PROJECT_DIR"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
       - name: Build APK
-        shell: bash
         run: |
           set -e
           cd "$PROJECT_DIR"
-
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
-            ./gradlew --no-daemon --stacktrace assembleDebug
+            ./gradlew --no-daemon assembleDebug
           else
-            echo "ERROR: Gradle wrapper gradlew not found"
-            exit 1
+            gradle --no-daemon --stacktrace assembleDebug
           fi
 
       - name: Collect APK
-        shell: bash
         run: |
           set -e
           mkdir -p "$GITHUB_WORKSPACE/apk_output"
           find "$PROJECT_DIR" -type f -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/apk_output/" \;
+          test -n "$(find apk_output -name '*.apk' -print -quit)"
 
-          if [ -z "$(ls -A "$GITHUB_WORKSPACE/apk_output")" ]; then
-            echo "ERROR: APK file not generated"
-            exit 1
-          fi
-
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: PC_MODER_V0.03-APK
           path: apk_output/*.apk
           if-no-files-found: error
           retention-days: 30
-
